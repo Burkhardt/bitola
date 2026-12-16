@@ -1,0 +1,44 @@
+{
+  "name": "@raikeep/bitola",
+  "version": "4.9.0",
+  "description": "TypeScript ItemTree and JsonPit guardrails for Deno, CI and Monaco",
+  "keywords": [
+    "raikeep",
+    "deno",
+    "typescript",
+    "bitola"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/Burkhardt/bitola#readme",
+  "bugs": "https://github.com/Burkhardt/bitola/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Burkhardt/bitola.git"
+  },
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": "./dist/index.js",
+    "./plugin": "./dist/plugin.js"
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "typescript": "5.9.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "typescript": "5.9.3"
+  },
+  "bin": {
+    "bitola": "dist/cli.js"
+  }
+}

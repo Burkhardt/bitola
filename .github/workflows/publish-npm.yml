@@ -1,0 +1,98 @@
+name: Publish npm release
+on:
+  workflow_dispatch:
+    inputs:
+      release_ref:
+        description: Immutable tag vX.Y.Z
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.release_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check immutable tag and package
+        env:
+          RELEASE_REF: ${{ inputs.release_ref }}
+        run: |
+          [[ "$RELEASE_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$RELEASE_REF" = "v$(node -p 'require("./package.json").version')"
+          test "$GITHUB_REPOSITORY" = "Burkhardt/bitola"
+          test "$(node -p 'require("./package.json").name')" = "@raikeep/bitola"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarball
+          path: '*.tgz'
+  publish:
+    needs: [build, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-tarball
+      - run: npm publish ./*.tgz --access public --provenance --ignore-scripts
+
+  binaries:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.release_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - run: npm ci --ignore-scripts && npm run build
+      - name: Compile and checksum
+        env:
+          TARGET: ${{ matrix.target }}
+          TAG: ${{ inputs.release_ref }}
+        run: |
+          deno compile --no-check --allow-read --allow-env=TSC_WATCHFILE,TSC_WATCHDIRECTORY,TSC_NONPOLLING_WATCHER,NODE_INSPECTOR_IPC,VSCODE_INSPECTOR_OPTIONS,NODE_ENV,TSC_WATCH_POLLINGINTERVAL_LOW,TSC_WATCH_POLLINGINTERVAL_MEDIUM,TSC_WATCH_POLLINGINTERVAL_HIGH,TSC_WATCH_POLLINGCHUNKSIZE_LOW,TSC_WATCH_POLLINGCHUNKSIZE_MEDIUM,TSC_WATCH_POLLINGCHUNKSIZE_HIGH,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_LOW,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_MEDIUM,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_HIGH --node-modules-dir=manual --target "$TARGET" --output bitola dist/cli.js
+          zip "bitola-$TAG-$TARGET.zip" bitola bitola.exe
+          sha256sum *.zip > "bitola-$TAG-$TARGET.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: |
+            *.zip
+            *.sha256
+  release:
+    runs-on: ubuntu-latest
+    needs: publish
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binary-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_ref }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" || gh release create "$TAG" --verify-tag --repo "$GITHUB_REPOSITORY" --generate-notes
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" *.zip *.sha256
