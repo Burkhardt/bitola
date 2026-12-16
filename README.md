@@ -23,6 +23,11 @@ npm install @raikeep/bitola@4.9.0
 Deno can import `npm:@raikeep/bitola@4.9.0`. For the preview use
 `npm:@raikeep/bitola@0.0.0-bootstrap.0`.
 
+For a source checkout, build the matching Lastro checkout first and run
+`npm install --no-save ../lastro` in Bitola. The CLI uses Lastro for help
+and terminal output. Run `bitola check -h` for options or use `-n` to hide
+the heading. JSON diagnostics remain suitable for Monaco and CI.
+
 ## Check a project
 
 ```sh

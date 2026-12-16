@@ -26,7 +26,7 @@ jobs:
           test "$RELEASE_REF" = "v$(node -p 'require("./package.json").version')"
           test "$GITHUB_REPOSITORY" = "Burkhardt/bitola"
           test "$(node -p 'require("./package.json").name')" = "@raikeep/bitola"
-      - run: npm ci --ignore-scripts
+      - run: npm install --no-package-lock --ignore-scripts
       - run: npm test
       - run: npm pack --ignore-scripts
       - uses: actions/upload-artifact@v4
@@ -65,13 +65,13 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.8
-      - run: npm ci --ignore-scripts && npm run build
+      - run: npm install --no-package-lock --ignore-scripts && npm run build
       - name: Compile and checksum
         env:
           TARGET: ${{ matrix.target }}
           TAG: ${{ inputs.release_ref }}
         run: |
-          deno compile --no-check --allow-read --allow-env=TSC_WATCHFILE,TSC_WATCHDIRECTORY,TSC_NONPOLLING_WATCHER,NODE_INSPECTOR_IPC,VSCODE_INSPECTOR_OPTIONS,NODE_ENV,TSC_WATCH_POLLINGINTERVAL_LOW,TSC_WATCH_POLLINGINTERVAL_MEDIUM,TSC_WATCH_POLLINGINTERVAL_HIGH,TSC_WATCH_POLLINGCHUNKSIZE_LOW,TSC_WATCH_POLLINGCHUNKSIZE_MEDIUM,TSC_WATCH_POLLINGCHUNKSIZE_HIGH,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_LOW,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_MEDIUM,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_HIGH --node-modules-dir=manual --target "$TARGET" --output bitola dist/cli.js
+          deno compile --no-check --allow-read --allow-sys=hostname --allow-env=NO_COLOR,TERM,TSC_WATCHFILE,TSC_WATCHDIRECTORY,TSC_NONPOLLING_WATCHER,NODE_INSPECTOR_IPC,VSCODE_INSPECTOR_OPTIONS,NODE_ENV,TSC_WATCH_POLLINGINTERVAL_LOW,TSC_WATCH_POLLINGINTERVAL_MEDIUM,TSC_WATCH_POLLINGINTERVAL_HIGH,TSC_WATCH_POLLINGCHUNKSIZE_LOW,TSC_WATCH_POLLINGCHUNKSIZE_MEDIUM,TSC_WATCH_POLLINGCHUNKSIZE_HIGH,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_LOW,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_MEDIUM,TSC_WATCH_UNCHANGEDPOLLTHRESHOLDS_HIGH --node-modules-dir=manual --target "$TARGET" --output bitola dist/cli.js
           zip "bitola-$TAG-$TARGET.zip" bitola bitola.exe
           sha256sum *.zip > "bitola-$TAG-$TARGET.sha256"
       - uses: actions/upload-artifact@v4

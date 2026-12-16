@@ -2,7 +2,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type Diagnostic, inspect, version } from "./index.js";
-const args = process.argv.slice(2);
+import { CliHelpStyle } from "@raikeep/lastro";
+const style = new CliHelpStyle();
+const raw = process.argv.slice(2);
+const args = raw.filter((x) => x !== "-n" && x !== "--nologo");
 const json = args.includes("--json");
 const diagnostics: Diagnostic[] = [];
 function scan(file: string) {
@@ -17,10 +20,28 @@ function scan(file: string) {
 }
 function main() {
 	if (args.includes("--version")) return console.log(version);
-	if (args.includes("-h") || args.includes("--help")) {
-		return console.log(
-			"bitola check [--json] [--fail-on warning|error] [paths... | --stdin [--filename virtual.ts]]",
+	if (args.includes("-v")) return console.log("bitola v" + version);
+	const showHelp = !args.length || args.includes("--help") || args.includes("-h");
+	if (!json && raw.length === args.length) console.log(style.heading("bitola", version));
+	if (showHelp) {
+		console.log(
+			style.rows([
+				[
+					"Usage: bitola check [--json] [--fail-on <warning|error>] [<paths...>|--stdin [--filename <virtual.ts>]]",
+					"",
+					"",
+				],
+				["Options:", "", ""],
+				["-h, --help", "\uf059", "print command usage"],
+				["-v, --version", "\uea74", "print version info"],
+				["-n, --nologo", "\ueb24", "do not display the banner"],
+				["--stdin", "\uea7b", "read source from stdin instead of scanning paths"],
+				["--filename <name>", "\uea7b", "name for stdin diagnostics (default: stdin.ts)"],
+				["--json", "\ueabd", "emit machine-readable diagnostics"],
+				["--fail-on <severity>", "\uf071", "fail on warning or error (default: error)"],
+			]).join("\n"),
 		);
+		return;
 	}
 	if (args.shift() !== "check") throw Error("Expected check");
 	let stdin = false, filename = "", threshold = "error";
@@ -47,7 +68,8 @@ function main() {
 	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok, diagnostics }));
 	else {for (const d of diagnostics) {
 			console.log(
-				d.file + "(" + d.line + "," + d.column + ") " + d.ruleId + " " + d.message + ". " + d.suggestion,
+				d.file + "(" + d.line + "," + d.column + ") " +
+					style.paint(d.ruleId, d.severity === "error" ? "31" : "93") + " " + d.message + ". " + d.suggestion,
 			);
 		}}
 	process.exitCode = ok ? 0 : 1;
@@ -57,6 +79,6 @@ try {
 } catch (e) {
 	const error = String(e);
 	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok: false, diagnostics: [], error }));
-	else console.error(error);
+	else console.error(style.paint(error, "31"));
 	process.exitCode = 2;
 }

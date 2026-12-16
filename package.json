@@ -32,7 +32,8 @@
     "test": "npm run build && node --test tests/*.test.mjs"
   },
   "dependencies": {
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@raikeep/lastro": "4.9.0"
   },
   "devDependencies": {
     "@types/node": "22.15.30",

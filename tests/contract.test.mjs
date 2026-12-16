@@ -71,3 +71,12 @@ test("stdin warning, gated warning, misuse", () => {
 		if (exit !== 2) assert.equal(output.diagnostics[0].file, "ActivityScript.ts");
 	}
 });
+test("Bitola shares the CLI heading and keeps redirected and machine output clean", () => {
+	const invoke = (...args) =>
+		spawnSync(process.execPath, ["dist/cli.js", ...args], { encoding: "utf8" }).stdout;
+	const help = invoke("-h");
+	assert.match(help, /bitola CLI \(v.+\) on /);
+	assert.doesNotMatch(help, /\x1b/);
+	assert.match(invoke("check", "-n", "-h"), /^Usage: bitola check/);
+	assert.equal(invoke("-v"), "bitola v" + invoke("--version"));
+});
