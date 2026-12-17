@@ -9,7 +9,7 @@
 
 [![npm](https://img.shields.io/npm/v/@raikeep/bitola)](https://www.npmjs.com/package/@raikeep/bitola) [![license](https://img.shields.io/npm/l/@raikeep/bitola)](https://github.com/Burkhardt/bitola/blob/main/LICENSE)
 
-Check TypeScript for hand-built ItemTree paths and direct pit access in CI, Deno and Monaco.
+Check TypeScript for hand-built ItemTree paths, direct pit access and unsafe ticket coordination in CI, Deno and Monaco.
 
 ## Install
 
@@ -39,10 +39,16 @@ npx bitola check --json --fail-on warning src
 | --- | --- | --- | --- |
 | RAI024 | Warning | `itemId.slice(0, 8)` | Lastro’s `deriveTree(itemId).topdir` |
 | RAI025 | Error | `Deno.readTextFile("Driver.pit")` | Cava’s read-only `Pit` |
+| RAI026 | Error | `Deno.renameSync(tmp, "Master.flag")` | Let Cava handle tickets and in-place persistence |
 
 By default the CLI exits with 0 for clean or warning-only input, 1 for gated
 findings and 2 for invocation errors. Enable `--fail-on warning` when the
-project is ready to enforce both rules.
+project is ready to enforce warnings too.
+
+RAI026 applies inside storage providers as well. It checks recognizable
+file locks, auxiliary claims and staged replacement of pit and ticket
+files. The Deno rule is `bitola/rai026`. The CLI and Monaco return the
+same error and source span. No automatic rewrite is safe.
 
 ## Check an editor buffer
 

@@ -1,6 +1,6 @@
 import ts from "typescript";
 export { version } from "./version.js";
-export type Rule = "RAI024" | "RAI025";
+export type Rule = "RAI024" | "RAI025" | "RAI026";
 export interface Diagnostic {
 	file: string;
 	line: number;
@@ -30,7 +30,10 @@ export function inspect(file: string, source: string): Finding[] {
 	function warn(node: ts.Node, ruleId: Rule, message: string) {
 		const start = node.getStart(tree), end = node.getEnd();
 		const a = tree.getLineAndCharacterOfPosition(start), b = tree.getLineAndCharacterOfPosition(end);
-		if (new RegExp("^\\s*//\\s*bitola-ignore " + ruleId + " -- \\S").test(lines[a.line - 1] ?? "")) return;
+		if (
+			ruleId !== "RAI026" &&
+			new RegExp("^\\s*//\\s*bitola-ignore " + ruleId + " -- \\S").test(lines[a.line - 1] ?? "")
+		) return;
 		results.push({
 			start,
 			end,
@@ -43,7 +46,9 @@ export function inspect(file: string, source: string): Finding[] {
 				ruleId,
 				severity: ruleId === "RAI024" ? "warning" : "error",
 				message,
-				suggestion: ruleId === "RAI024"
+				suggestion: ruleId === "RAI026"
+					? "Use optimistic Master.flag tickets, recheck ownership and write in place."
+					: ruleId === "RAI024"
 					? "Use lastro ItemTreePath or ImageTreeFile."
 					: "Open the pit through cava-json Pit.",
 			},
@@ -56,6 +61,38 @@ export function inspect(file: string, source: string): Finding[] {
 	let aliases = new Map<string, Set<string>>();
 	function has(e: ts.Expression, kind: string): boolean {
 		if (ts.isIdentifier(e) && aliases.get(e.text)?.has(kind)) return true;
+		if (kind === "ticket") {
+			if (ts.isStringLiteralLike(e) || ts.isTemplateExpression(e)) {
+				const suffix = ts.isTemplateExpression(e) ? e.templateSpans.at(-1)!.literal.text : e.text;
+				return /(?:\.pit|master\.flag|\.cava-claim|\.pit\.lock|\.flag\.lock)$/i.test(suffix);
+			}
+			if (/^(masterFlag|masterFlagFile|pitFile|pitPath|canonicalFile)$/i.test(name(e))) return true;
+			if (
+				ts.isPropertyAccessExpression(e) && e.expression.kind === ts.SyntaxKind.ThisKeyword &&
+				/^(master|processFlag)$/.test(name(e))
+			) return true;
+			if (ts.isAwaitExpression(e) || ts.isParenthesizedExpression(e)) return has(e.expression, kind);
+			if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+				return has(e.right, kind);
+			}
+			if (ts.isNewExpression(e) && /^(RaiFile|TextFile|PitFile)$/.test(name(e.expression))) {
+				return !!e.arguments?.some((arg) =>
+					has(arg, kind) ||
+					ts.isPropertyAccessExpression(arg) && name(arg) === "filename" &&
+						ts.isPropertyAccessExpression(arg.expression) && name(arg.expression) === "file" &&
+						arg.expression.expression.kind === ts.SyntaxKind.ThisKeyword
+				);
+			}
+			if (ts.isPropertyAccessExpression(e) && /^(fullName|path|fd|fullPath)$/i.test(name(e))) {
+				return has(e.expression, kind);
+			}
+			if (ts.isCallExpression(e)) {
+				const fn = name(e.expression);
+				if (/^(join|resolve|open|openSync|create|createSync)$/.test(fn)) {
+					return e.arguments.some((arg) => has(arg, kind));
+				}
+			}
+		}
 		if (kind === "id" && id.test(name(e))) return true;
 		if (kind === "pit" && (ts.isStringLiteralLike(e) || ts.isTemplateExpression(e))) {
 			return /\.pit$/i.test(ts.isTemplateExpression(e) ? e.templateSpans.at(-1)!.literal.text : e.text);
@@ -83,13 +120,40 @@ export function inspect(file: string, source: string): Finding[] {
 		if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name)) {
 			aliases.set(
 				n.name.text,
-				new Set(["id", "pit"].filter((k) => n.initializer && has(n.initializer, k))),
+				new Set(["id", "pit", "ticket"].filter((k) => n.initializer && has(n.initializer, k))),
 			);
+		}
+		if (
+			ts.isNewExpression(n) && /^(FileLock|Mutex|RaiFile|TextFile)$/.test(name(n.expression)) &&
+			n.arguments?.some((a) => has(a, "ticket")) && (/^(FileLock|Mutex)$/.test(name(n.expression)) ||
+				n.arguments.some((a) => {
+					const suffix = ts.isBinaryExpression(a) ? a.right : a;
+					return ts.isStringLiteralLike(suffix) && /\.cava-claim$/i.test(suffix.text);
+				}))
+		) {
+			warn(n, "RAI026", "Auxiliary JsonPit claim or file lock");
 		}
 		if (ts.isCallExpression(n)) {
 			const fn = name(n.expression),
 				arg = n.arguments[0],
 				obj = ts.isPropertyAccessExpression(n.expression) ? n.expression.expression : undefined;
+			const protectedPath = (obj && has(obj, "ticket")) ||
+				n.arguments.slice(0, 2).some((a) => has(a, "ticket"));
+			const swaps = /^(rename|replaceFile|move)(Sync)?$/.test(fn);
+			const locks = /^(flock|lock|tryLock|writeNewDurable)(Sync)?$/.test(fn);
+			const mode = n.arguments[1];
+			const exclusive = /^open(Sync)?$/.test(fn) && mode && (
+				ts.isStringLiteralLike(mode) && /^(wx|ax|xw|xa)\+?$/.test(mode.text) ||
+				ts.isObjectLiteralExpression(mode) && mode.properties.some((p) =>
+						ts.isPropertyAssignment(p) &&
+						p.name.getText(tree) === "createNew" && p.initializer.kind === ts.SyntaxKind.TrueKeyword
+					)
+			);
+			// Lastro writeAllText stages and renames. Replicated files require writeInPlace.
+			const staged = fn === "writeAllText" && obj && has(obj, "ticket");
+			if (protectedPath && (swaps || locks || exclusive) || staged) {
+				warn(n, "RAI026", "JsonPit file locking or staged replacement");
+			}
 			if (
 				arg &&
 				/^(readFile|readTextFile|writeFile|writeTextFile|appendFile|open|create|createReadStream|createWriteStream|truncate|parse)(Sync)?$/

@@ -80,3 +80,54 @@ test("Bitola shares the CLI heading and keeps redirected and machine output clea
 	assert.match(invoke("check", "-n", "-h"), /^Usage: bitola check/);
 	assert.equal(invoke("-v"), "bitola v" + invoke("--version"));
 });
+
+for (
+	const source of [
+		'const gate = new RaiFile(this.dir, ".cava-claim"); gate.writeNewDurable(owner)',
+		'const gate = new RaiFile(folder.mkdir(), key + ".cava-claim"); gate.writeNewDurable(owner)',
+		'const p = join(root, "Master.flag"); fs.renameSync(tmp, p)',
+		"await Deno.rename(tmp, `${name}.pit`)",
+		'const f = await Deno.open("Master.flag"); await f.lock(true)',
+		'fs.openSync("Driver.pit.lock", "wx")',
+		"this.master.writeAllText(ticket)",
+		"new TextFile(this.directory, this.file.filename).writeAllText(text)",
+	]
+) {
+	test("RAI026 " + source, () => {
+		const hits = inspect("storage.ts", source).filter((f) => f.diagnostic.ruleId === "RAI026");
+		assert.ok(hits.length);
+		assert.equal(hits[0].diagnostic.severity, "error");
+		const reports = [];
+		plugin.rules.rai026.create({
+			filename: "storage.ts",
+			sourceCode: { getText: () => source },
+			report: (r) => reports.push(r),
+		}).Program();
+		assert.deepEqual(reports.map((r) => r.range), hits.map((f) => [f.start, f.end]));
+	});
+}
+test("RAI026 permits immutable batches, in-place writes and unrelated renames", () => {
+	const source =
+		'change.writeNewDurable(payload); this.master.writeInPlace(ticket); fs.renameSync(temp,"cache.json");';
+	assert.deepEqual(inspect("storage.ts", source), []);
+});
+
+test("RAI026 blocks a staged ticket through the Monaco stdin interface", () => {
+	const result = spawnSync(process.execPath, [
+		"dist/cli.js",
+		"check",
+		"--stdin",
+		"--filename",
+		"Claim.ts",
+		"--json",
+	], { input: 'const flag = "Master.flag";\nDeno.renameSync(tmp, flag);', encoding: "utf8" });
+	assert.equal(result.status, 1);
+	const { ok, diagnostics } = JSON.parse(result.stdout);
+	assert.equal(ok, false);
+	assert.deepEqual(diagnostics.map((d) => [d.ruleId, d.severity, d.line, d.column]), [[
+		"RAI026",
+		"error",
+		2,
+		1,
+	]]);
+});

@@ -19,4 +19,7 @@ function rule(id: Rule) {
 		},
 	};
 }
-export default { name: "bitola", rules: { rai024: rule("RAI024"), rai025: rule("RAI025") } };
+export default {
+	name: "bitola",
+	rules: { rai024: rule("RAI024"), rai025: rule("RAI025"), rai026: rule("RAI026") },
+};
