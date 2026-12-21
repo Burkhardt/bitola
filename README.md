@@ -17,10 +17,10 @@ The public preview is available with `npm install @raikeep/bitola@bootstrap`.
 Use Node.js 22.14 or newer. Once the coordinated release is available, install it with
 
 ```sh
-npm install @raikeep/bitola@5.0.0
+npm install @raikeep/bitola@5.0.1
 ```
 
-Deno can import `npm:@raikeep/bitola@5.0.0`. For the preview use
+Deno can import `npm:@raikeep/bitola@5.0.1`. For the preview use
 `npm:@raikeep/bitola@0.0.0-bootstrap.0`.
 
 For a source checkout, build the matching Lastro checkout first and run
@@ -68,7 +68,7 @@ Merge this entry into your project's `deno.json`, then run `deno lint`.
 ```json
 {
   "lint": {
-    "plugins": ["npm:@raikeep/bitola@5.0.0/plugin"]
+    "plugins": ["npm:@raikeep/bitola@5.0.1/plugin"]
   }
 }
 ```

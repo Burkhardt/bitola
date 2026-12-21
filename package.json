@@ -1,6 +1,6 @@
 {
   "name": "@raikeep/bitola",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "description": "TypeScript ItemTree and JsonPit guardrails for Deno, CI and Monaco",
   "keywords": [
     "raikeep",
@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "typescript": "5.9.3",
-    "@raikeep/lastro": "5.0.0"
+    "@raikeep/lastro": "5.0.1"
   },
   "devDependencies": {
     "@types/node": "22.15.30",
