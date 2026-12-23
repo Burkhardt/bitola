@@ -1,6 +1,19 @@
 import ts from "typescript";
+import { type CraftRule, type Measurement, measure } from "./measurements.js";
+export type { Measurement } from "./measurements.js";
 export { version } from "./version.js";
-export type Rule = "RAI024" | "RAI025" | "RAI026";
+type Guard = "RAI024" | "RAI025" | "RAI026";
+export type Rule = Guard | CraftRule | "RAI031";
+export type Severity = "error" | "warning" | "recommendation";
+export interface Analysis {
+	ok: boolean;
+	diagnostics: Diagnostic[];
+	measurements: Measurement[];
+}
+const rank = { recommendation: 0, warning: 1, error: 2 };
+export function passes(diagnostics: Diagnostic[], threshold: Severity = "error"): boolean {
+	return !diagnostics.some(d => rank[d.severity] >= rank[threshold]);
+}
 export interface Diagnostic {
 	file: string;
 	line: number;
@@ -8,7 +21,7 @@ export interface Diagnostic {
 	endLine: number;
 	endColumn: number;
 	ruleId: Rule;
-	severity: "warning" | "error";
+	severity: Severity;
 	message: string;
 	suggestion: string;
 }
@@ -18,42 +31,58 @@ export interface Finding {
 	diagnostic: Diagnostic;
 }
 export function inspect(file: string, source: string): Finding[] {
-	const tree = ts.createSourceFile(
-		file,
-		source,
-		ts.ScriptTarget.Latest,
-		true,
-		file.endsWith("tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-	);
-	const results: Finding[] = [];
-	const lines = source.split(/\r?\n/);
-	function warn(node: ts.Node, ruleId: Rule, message: string) {
-		const start = node.getStart(tree), end = node.getEnd();
+	return collect(file, source).findings;
+}
+
+export function analyze(file: string, source: string): Analysis {
+	const { findings, measurements } = collect(file, source);
+	const diagnostics = findings.map(f => f.diagnostic);
+	return { ok: passes(diagnostics), diagnostics, measurements };
+}
+
+function collect(file: string, source: string) {
+	// Infer TS/TSX/JS/JSX from the filename, including .mts and .cjs.
+	const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+	const findings: Finding[] = [];
+	const lines = source.split(/\r\n?|[\n\u2028\u2029]/);
+	function report(start: number, end: number, ruleId: Rule, severity: Severity, message: string, suggestion: string) {
 		const a = tree.getLineAndCharacterOfPosition(start), b = tree.getLineAndCharacterOfPosition(end);
-		if (
-			ruleId !== "RAI026" &&
-			new RegExp("^\\s*//\\s*bitola-ignore " + ruleId + " -- \\S").test(lines[a.line - 1] ?? "")
-		) return;
-		results.push({
-			start,
-			end,
+		const ignore = new RegExp("^\\s*//\\s*bitola-ignore " + ruleId + " -- \\S");
+		if (ruleId !== "RAI026" && ruleId !== "RAI031" && ignore.test(lines[a.line - 1] ?? "")) return;
+		findings.push({
+			start, end,
 			diagnostic: {
-				file,
-				line: a.line + 1,
-				column: a.character + 1,
-				endLine: b.line + 1,
-				endColumn: b.character + 1,
-				ruleId,
-				severity: ruleId === "RAI024" ? "warning" : "error",
-				message,
-				suggestion: ruleId === "RAI026"
-					? "Use optimistic Master.flag tickets, recheck ownership and write in place."
-					: ruleId === "RAI024"
-					? "Use lastro ItemTreePath or ImageTreeFile."
-					: "Open the pit through cava-json Pit.",
+				file, line: a.line + 1, column: a.character + 1, endLine: b.line + 1, endColumn: b.character + 1,
+				ruleId, severity, message, suggestion,
 			},
 		});
 	}
+
+	// TypeScript recovers a partial tree on invalid input. Read the parser's diagnostics
+	// from that same tree, without a program, module resolution or semantic checks.
+	const errors = (tree as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics;
+	for (const error of errors) {
+		const start = error.start ?? 0;
+		report(start, start + (error.length ?? 0), "RAI031", "error",
+			ts.flattenDiagnosticMessageText(error.messageText, "\n"), "Correct the syntax and check again.");
+	}
+	if (errors.length) return { findings, measurements: [] };
+
+	guard(tree, (node, ruleId, message) => {
+		const suggestion = ruleId === "RAI026"
+			? "Use optimistic Master.flag tickets, recheck ownership and write in place."
+			: ruleId === "RAI024" ? "Use lastro ItemTreePath or ImageTreeFile." : "Open the pit through cava-json Pit.";
+		report(node.getStart(tree), node.end, ruleId, ruleId === "RAI024" ? "warning" : "error", message, suggestion);
+	});
+	const measurements = measure(tree, lines, (id, node, message, suggestion) => {
+		const start = node.getStart(tree);
+		const end = id === "RAI028" ? tree.getFirstToken()?.end ?? start : node.end;
+		report(start, end, id, "recommendation", message, suggestion);
+	});
+	return { findings, measurements };
+}
+
+function guard(tree: ts.SourceFile, warn: (node: ts.Node, ruleId: Guard, message: string) => void) {
 	const id = /^(?:(?:source|target)?item_?id|album8|imageName|videoName|itemName)$/i;
 	function name(e: ts.Expression) {
 		return ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : "";
@@ -199,5 +228,4 @@ export function inspect(file: string, source: string): Finding[] {
 		ts.forEachChild(n, visit);
 	}
 	visit(tree);
-	return results;
 }

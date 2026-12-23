@@ -1,13 +1,19 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Diagnostic, inspect, version } from "./index.js";
+import { analyze, type Diagnostic, type Measurement, passes, version } from "./index.js";
 import { CliHelpStyle } from "@raikeep/lastro";
 const style = new CliHelpStyle();
 const raw = process.argv.slice(2);
 const args = raw.filter((x) => x !== "-n" && x !== "--nologo");
 const json = args.includes("--json");
 const diagnostics: Diagnostic[] = [];
+const measurements: Measurement[] = [];
+function check(file: string, source: string) {
+	const result = analyze(file, source);
+	for (const diagnostic of result.diagnostics) diagnostics.push(diagnostic);
+	for (const entry of result.measurements) measurements.push(entry);
+}
 function scan(file: string) {
 	if (statSync(file).isDirectory()) {
 		for (const d of readdirSync(file, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -16,7 +22,7 @@ function scan(file: string) {
 				(d.isDirectory() || /\.[cm]?[jt]sx?$/.test(d.name))
 			) scan(join(file, d.name));
 		}
-	} else diagnostics.push(...inspect(file, readFileSync(file, "utf8")).map((r) => r.diagnostic));
+	} else check(file, readFileSync(file, "utf8"));
 }
 function main() {
 	if (args.includes("--version")) return console.log(version);
@@ -27,7 +33,7 @@ function main() {
 		console.log(
 			style.rows([
 				[
-					"Usage: bitola check [--json] [--fail-on <warning|error>] [<paths...>|--stdin [--filename <virtual.ts>]]",
+					"Usage: bitola check [--json] [--fail-on <error|warning|recommendation>] [<paths...>|--stdin [--filename <virtual.ts>]]",
 					"",
 					"",
 				],
@@ -37,8 +43,8 @@ function main() {
 				["-n, --nologo", "\ueb24", "do not display the banner"],
 				["--stdin", "\uea7b", "read source from stdin instead of scanning paths"],
 				["--filename <name>", "\uea7b", "name for stdin diagnostics (default: stdin.ts)"],
-				["--json", "\ueabd", "emit machine-readable diagnostics"],
-				["--fail-on <severity>", "\uf071", "fail on warning or error (default: error)"],
+				["--json", "\ueabd", "emit diagnostics and function measurements"],
+				["--fail-on <severity>", "\uf071", "minimum severity that blocks the check (default: error)"],
 			]).join("\n"),
 		);
 		return;
@@ -58,27 +64,29 @@ function main() {
 		else if (arg.startsWith("-")) throw Error("Unknown option " + arg);
 		else paths.push(arg);
 	}
-	if (!["error", "warning"].includes(threshold) || (stdin && paths.length) || (!stdin && filename)) {
+	if ((threshold !== "error" && threshold !== "warning" && threshold !== "recommendation") || (stdin && paths.length) || (!stdin && filename)) {
 		throw Error("Invalid input options");
 	}
 	if (stdin) {
-		diagnostics.push(...inspect(filename || "stdin.ts", readFileSync(0, "utf8")).map((x) => x.diagnostic));
+		check(filename || "stdin.ts", readFileSync(0, "utf8"));
 	} else (paths.length ? paths : ["."]).forEach(scan);
-	const ok = !diagnostics.some((d) => d.severity === "error" || threshold === "warning");
-	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok, diagnostics }));
-	else {for (const d of diagnostics) {
+	const ok = passes(diagnostics, threshold);
+	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok, diagnostics, measurements }));
+	else {
+		for (const d of diagnostics) {
 			console.log(
 				d.file + "(" + d.line + "," + d.column + ") " +
-					style.paint(d.ruleId, d.severity === "error" ? "31" : "93") + " " + d.message + ". " + d.suggestion,
+					style.paint(d.severity + " " + d.ruleId, { error: "31", warning: "93", recommendation: "36" }[d.severity]) + " " + d.message + ". " + d.suggestion,
 			);
-		}}
+		}
+	}
 	process.exitCode = ok ? 0 : 1;
 }
 try {
 	main();
 } catch (e) {
 	const error = String(e);
-	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok: false, diagnostics: [], error }));
+	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok: false, diagnostics: [], measurements: [], error }));
 	else console.error(style.paint(error, "31"));
 	process.exitCode = 2;
 }
