@@ -16,10 +16,10 @@ Check TypeScript and JavaScript for syntax errors, hand-built ItemTree paths, di
 Use Node.js 22.14 or newer.
 
 ```sh
-npm install @raikeep/bitola@5.0.1
+npm install @raikeep/bitola@5.1.0
 ```
 
-Deno can import `npm:@raikeep/bitola@5.0.1`.
+Deno can import `npm:@raikeep/bitola@5.1.0`.
 
 For a source checkout, build the matching Lastro checkout first and run
 `npm install --no-save ../lastro` in Bitola. The CLI uses Lastro for help
@@ -94,7 +94,7 @@ Merge this entry into your project's `deno.json`, then run `deno lint`.
 ```json
 {
   "lint": {
-    "plugins": ["npm:@raikeep/bitola@5.0.1/plugin"]
+    "plugins": ["npm:@raikeep/bitola@5.1.0/plugin"]
   }
 }
 ```
