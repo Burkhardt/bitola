@@ -78,6 +78,29 @@ test("RAI034 checks loop exits, dependencies, index counters and nested callback
 	}
 });
 
+test("RAI034 preserves ordered ensureDirCaseAware traversal through a local path", () => {
+	const result = check(`
+		async function ensureDirCaseAware(cur, segments) {
+			for (const seg of segments) {
+				const next = join(cur, seg);
+				await mkdir(next);
+				cur = next;
+			}
+		}
+	`);
+	assert.deepEqual(result.diagnostics, []);
+});
+
+test("RAI034 follows local assignments and transitive aliases without marking unrelated work", () => {
+	const loop = body => rules("async function walk(cur, segments) { for (const seg of segments) {" + body + "}}");
+	const path = "let next; next = join(cur, seg); const options = {next}; await mkdir(options); cur = next;";
+	assert.deepEqual(loop(path), []);
+	// The closure precedes the assignment, requiring a second propagation pass.
+	assert.deepEqual(loop("let next; const read = () => next; next = join(cur, seg); await mkdir(read()); cur = next;"), []);
+	assert.deepEqual(loop(path + "await upload(seg);"), ["RAI034"]);
+	assert.deepEqual(loop("{const next = cur; cur = next;} const next = join(base, seg); await mkdir(next);"), ["RAI034"]);
+});
+
 test("RAI035 binds imported aliases once across modules with no transitive spill", () => {
 	const file = "../../project/helpers.ts";
 	const inputs = [
