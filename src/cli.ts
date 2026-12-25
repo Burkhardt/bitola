@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { analyze, type Diagnostic, type Measurement, passes, version } from "./index.js";
+import { join, resolve } from "node:path";
+import { analyzeFiles, passes, version } from "./index.js";
 import { CliHelpStyle } from "@raikeep/lastro";
 const style = new CliHelpStyle();
 const raw = process.argv.slice(2);
 const args = raw.filter((x) => x !== "-n" && x !== "--nologo");
 const json = args.includes("--json");
-const diagnostics: Diagnostic[] = [];
-const measurements: Measurement[] = [];
+const inputs: { file: string; source: string }[] = [];
+const seen = new Set<string>();
 function check(file: string, source: string) {
-	const result = analyze(file, source);
-	for (const diagnostic of result.diagnostics) diagnostics.push(diagnostic);
-	for (const entry of result.measurements) measurements.push(entry);
+	const path = resolve(file);
+	if (!seen.has(path)) inputs.push({ file, source });
+	seen.add(path);
 }
 function scan(file: string) {
 	if (statSync(file).isDirectory()) {
@@ -70,6 +70,7 @@ function main() {
 	if (stdin) {
 		check(filename || "stdin.ts", readFileSync(0, "utf8"));
 	} else (paths.length ? paths : ["."]).forEach(scan);
+	const { diagnostics, measurements } = analyzeFiles(inputs);
 	const ok = passes(diagnostics, threshold);
 	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok, diagnostics, measurements }));
 	else {

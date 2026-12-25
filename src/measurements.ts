@@ -1,3 +1,4 @@
+import type { Architecture, DesignRule } from "./architecture.js";
 import ts from "typescript";
 
 export interface Measurement {
@@ -11,7 +12,7 @@ export interface Measurement {
 }
 
 export type CraftRule = "RAI027" | "RAI028" | "RAI029" | "RAI030";
-type Recommend = (rule: CraftRule, at: ts.Node, message: string, suggestion: string) => void;
+type Recommend = (rule: CraftRule | DesignRule, at: ts.Node, message: string, suggestion: string) => void;
 
 function functionName(node: ts.FunctionLikeDeclaration, tree: ts.SourceFile) {
 	if (ts.isConstructorDeclaration(node)) return "constructor";
@@ -85,14 +86,16 @@ function embedded(node: ts.StringLiteralLike | ts.TemplateExpression) {
 		/^\s*(?:export|import|return|def|class|function|const)\s+/m.test(text);
 }
 
-export function measure(tree: ts.SourceFile, lines: string[], recommend: Recommend): Measurement[] {
+export function measure(tree: ts.SourceFile, lines: string[], recommend: Recommend, architecture: Architecture): Measurement[] {
 	const result: Measurement[] = [];
 	const line = (pos: number) => tree.getLineAndCharacterOfPosition(pos).line + 1;
 	const total = lines.length - (lines.at(-1) === "" ? 1 : 0);
-	if (total > 600 && !generated(tree)) {
+	const design = generated(tree) ? undefined : architecture.visitor(tree, recommend);
+	if (total > 600 && design) {
 		recommend("RAI028", tree, `File has ${total} lines (limit 600)`, "Split independent responsibilities into modules.");
 	}
 	function visit(node: ts.Node, current?: Measurement, depth = 0) {
+		design?.(node);
 		if (ts.isFunctionLike(node) && "body" in node && node.body) {
 			const name = functionName(node, tree);
 			if (name) {
@@ -108,6 +111,10 @@ export function measure(tree: ts.SourceFile, lines: string[], recommend: Recomme
 				};
 				result.push(entry);
 				ts.forEachChild(node, child => child === body ? visit(child, entry) : visit(child));
+				if (design && (entry.branches > 25 || entry.stages >= 3)) {
+					recommend("RAI038", at, name + " has " + entry.branches + " branches and " + entry.stages + " stage banners",
+						"Decompose stages into cohesive helpers or a pipeline class.");
+				}
 				if (entry.lines > 120) {
 					recommend("RAI027", at, `${name} has ${entry.lines} body lines (limit 120)`, "Extract a cohesive operation.");
 				}

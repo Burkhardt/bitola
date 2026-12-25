@@ -1,9 +1,11 @@
+import { Architecture, type DesignRule } from "./architecture.js";
+import { bind } from "./project.js";
 import ts from "typescript";
 import { type CraftRule, type Measurement, measure } from "./measurements.js";
 export type { Measurement } from "./measurements.js";
 export { version } from "./version.js";
 type Guard = "RAI024" | "RAI025" | "RAI026";
-export type Rule = Guard | CraftRule | "RAI031";
+export type Rule = Guard | CraftRule | DesignRule | "RAI031";
 export type Severity = "error" | "warning" | "recommendation";
 export interface Analysis {
 	ok: boolean;
@@ -31,23 +33,35 @@ export interface Finding {
 	diagnostic: Diagnostic;
 }
 export function inspect(file: string, source: string): Finding[] {
-	return collect(file, source).findings;
+	return inspectFiles([{ file, source }])[0].findings;
 }
 
 export function analyze(file: string, source: string): Analysis {
-	const { findings, measurements } = collect(file, source);
-	const diagnostics = findings.map(f => f.diagnostic);
-	return { ok: passes(diagnostics), diagnostics, measurements };
+	return analyzeFiles([{ file, source }]);
 }
 
-function collect(file: string, source: string) {
-	// Infer TS/TSX/JS/JSX from the filename, including .mts and .cjs.
-	const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+type Input = { file: string; source: string };
+export function analyzeFiles(inputs: Input[]): Analysis {
+	const results = inspectFiles(inputs);
+	const diagnostics = results.flatMap(r => r.findings.map(f => f.diagnostic));
+	return { ok: passes(diagnostics), diagnostics, measurements: results.flatMap(r => r.measurements) };
+}
+
+function inspectFiles(inputs: Input[]) {
+	const trees = inputs.map(({ file, source }) => ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true));
+	const architecture = new Architecture(bind(trees));
+	const results = inputs.map(({ file, source }, i) => collect(file, source, trees[i], architecture));
+	architecture.finish();
+	return results;
+}
+
+function collect(file: string, source: string, tree: ts.SourceFile, architecture: Architecture) {
 	const findings: Finding[] = [];
 	const lines = source.split(/\r\n?|[\n\u2028\u2029]/);
 	function report(start: number, end: number, ruleId: Rule, severity: Severity, message: string, suggestion: string) {
 		const a = tree.getLineAndCharacterOfPosition(start), b = tree.getLineAndCharacterOfPosition(end);
-		const ignore = new RegExp("^\\s*//\\s*bitola-ignore " + ruleId + " -- \\S");
+		const separator = /^RAI03[2-8]$/.test(ruleId) ? "(?::|\\s+--)" : " --";
+		const ignore = new RegExp("^\\s*//\\s*bitola-ignore " + ruleId + separator + "\\s+\\S");
 		if (ruleId !== "RAI026" && ruleId !== "RAI031" && ignore.test(lines[a.line - 1] ?? "")) return;
 		findings.push({
 			start, end,
@@ -78,7 +92,7 @@ function collect(file: string, source: string) {
 		const start = node.getStart(tree);
 		const end = id === "RAI028" ? tree.getFirstToken()?.end ?? start : node.end;
 		report(start, end, id, "recommendation", message, suggestion);
-	});
+	}, architecture);
 	return { findings, measurements };
 }
 
