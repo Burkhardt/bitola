@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { providerSource } from "./file-access.js";
 import { join, resolve } from "node:path";
 import { analyzeFiles, passes, version } from "./index.js";
 import { CliHelpStyle } from "@raikeep/lastro";
@@ -11,7 +12,7 @@ const inputs: { file: string; source: string }[] = [];
 const seen = new Set<string>();
 function check(file: string, source: string) {
 	const path = resolve(file);
-	if (!seen.has(path)) inputs.push({ file, source });
+	if (!seen.has(path)) inputs.push({ file: providerSource(path) ? path : file, source });
 	seen.add(path);
 }
 function scan(file: string) {

@@ -35,8 +35,10 @@ npx bitola check --json --fail-on warning src
 
 | Rule | Default severity | Example | Action |
 | --- | --- | --- | --- |
+| RAI001 | Recommendation | `Deno.mkdir(dir)` | Lastro’s `RaiPath.mkdir()` for recursive creation |
+| RAI002 | Recommendation | `Deno.readTextFile(path)` | Lastro’s `TextFile.readAllText()` for synchronous UTF-8 reads |
 | RAI024 | Warning | `itemId.slice(0, 8)` | Lastro’s `deriveTree(itemId).topdir` |
-| RAI025 | Error | `Deno.readTextFile("Driver.pit")` | Cava’s read-only `Pit` |
+| RAI025 | Error | `Deno.readTextFile("Driver.pit")` | Cava’s `Pit` |
 | RAI026 | Error | `Deno.renameSync(tmp, "Master.flag")` | Let Cava handle tickets and in-place persistence |
 | RAI027 | Recommendation | More than 120 body lines | Extract a cohesive operation |
 | RAI028 | Recommendation | More than 600 file lines | Separate modules |
@@ -55,6 +57,14 @@ The default threshold is `error`. Use `--fail-on warning` to enforce warnings
 and errors, or `--fail-on recommendation` to gate every finding. Exit codes
 are 0 for a passing check, 1 for gated findings and 2 for invocation errors.
 The threshold leaves all findings visible.
+
+Bitola checks Deno and Node filesystem calls. A known `.pit` suffix
+takes precedence over RAI002 even if the directory is unknown. RAI025
+cannot be ignored. Inside `lastro/src` and `cava-json/src`, the three
+access rules are exempt. RAI026 remains active. For ordinary file and
+directory calls, use `// bitola-ignore RAI002 -- reason` or the same form
+with RAI001 above the call if Lastro lacks an equivalent. A synchronous
+text method is unsuitable when the caller needs asynchronous or binary I/O.
 
 For RAI027–030, place a specific comment such as
 `// bitola-ignore RAI027 -- generated protocol adapter` immediately before

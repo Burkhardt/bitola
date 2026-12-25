@@ -40,7 +40,7 @@ test("ordinary strings and explicit exemption", () => {
 	assert.deepEqual(
 		inspect(
 			"input.ts",
-			'token.slice(0,8); if(n<200)check(); fs.readFile("info.json");\n// bitola-ignore RAI024 -- resolver implementation\nitemId.slice(0,10)',
+			'token.slice(0,8); if(n<200)check(); client.readFile("info.json");\n// bitola-ignore RAI024 -- resolver implementation\nitemId.slice(0,10)',
 		),
 		[],
 	);
@@ -109,7 +109,7 @@ for (
 test("RAI026 permits immutable batches, in-place writes and unrelated renames", () => {
 	const source =
 		'change.writeNewDurable(payload); this.master.writeInPlace(ticket); fs.renameSync(temp,"cache.json");';
-	assert.deepEqual(inspect("storage.ts", source), []);
+	assert.deepEqual(inspect("storage.ts", source).map(f => f.diagnostic.ruleId), ["RAI002"]);
 });
 
 test("RAI026 blocks a staged ticket through the Monaco stdin interface", () => {
@@ -129,5 +129,5 @@ test("RAI026 blocks a staged ticket through the Monaco stdin interface", () => {
 		"error",
 		2,
 		1,
-	]]);
+	], ["RAI002", "recommendation", 2, 1]]);
 });

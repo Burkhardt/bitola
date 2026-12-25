@@ -1,11 +1,12 @@
+import { accessVisitor, providerSource, type AccessRule } from "./file-access.js";
 import { Architecture, type DesignRule } from "./architecture.js";
 import { bind } from "./project.js";
 import ts from "typescript";
 import { type CraftRule, type Measurement, measure } from "./measurements.js";
 export type { Measurement } from "./measurements.js";
 export { version } from "./version.js";
-type Guard = "RAI024" | "RAI025" | "RAI026";
-export type Rule = Guard | CraftRule | DesignRule | "RAI031";
+type Guard = "RAI024" | "RAI026";
+export type Rule = Guard | AccessRule | CraftRule | DesignRule | "RAI031";
 export type Severity = "error" | "warning" | "recommendation";
 export interface Analysis {
 	ok: boolean;
@@ -49,20 +50,21 @@ export function analyzeFiles(inputs: Input[]): Analysis {
 
 function inspectFiles(inputs: Input[]) {
 	const trees = inputs.map(({ file, source }) => ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true));
-	const architecture = new Architecture(bind(trees));
-	const results = inputs.map(({ file, source }, i) => collect(file, source, trees[i], architecture));
+	const checker = bind(trees);
+	const architecture = new Architecture(checker);
+	const results = inputs.map(({ file, source }, i) => collect(file, source, trees[i], architecture, checker));
 	architecture.finish();
 	return results;
 }
 
-function collect(file: string, source: string, tree: ts.SourceFile, architecture: Architecture) {
+function collect(file: string, source: string, tree: ts.SourceFile, architecture: Architecture, checker: ts.TypeChecker) {
 	const findings: Finding[] = [];
 	const lines = source.split(/\r\n?|[\n\u2028\u2029]/);
 	function report(start: number, end: number, ruleId: Rule, severity: Severity, message: string, suggestion: string) {
 		const a = tree.getLineAndCharacterOfPosition(start), b = tree.getLineAndCharacterOfPosition(end);
-		const separator = /^RAI03[2-8]$/.test(ruleId) ? "(?::|\\s+--)" : " --";
+		const separator = /^RAI0(?:0[12]|3[2-8])$/.test(ruleId) ? "(?::|\\s+--)" : " --";
 		const ignore = new RegExp("^\\s*//\\s*bitola-ignore " + ruleId + separator + "\\s+\\S");
-		if (ruleId !== "RAI026" && ruleId !== "RAI031" && ignore.test(lines[a.line - 1] ?? "")) return;
+		if (ruleId !== "RAI025" && ruleId !== "RAI026" && ruleId !== "RAI031" && ignore.test(lines[a.line - 1] ?? "")) return;
 		findings.push({
 			start, end,
 			diagnostic: {
@@ -82,10 +84,12 @@ function collect(file: string, source: string, tree: ts.SourceFile, architecture
 	}
 	if (errors.length) return { findings, measurements: [] };
 
-	guard(tree, (node, ruleId, message) => {
+	const access = providerSource(file) ? undefined : accessVisitor(checker, (call, id, message, suggestion) =>
+		report(call.getStart(tree), call.end, id, id === "RAI025" ? "error" : "recommendation", message, suggestion));
+	guard(tree, access, (node, ruleId, message) => {
 		const suggestion = ruleId === "RAI026"
 			? "Use optimistic Master.flag tickets, recheck ownership and write in place."
-			: ruleId === "RAI024" ? "Use lastro ItemTreePath or ImageTreeFile." : "Open the pit through cava-json Pit.";
+			: "Use lastro ItemTreePath or ImageTreeFile.";
 		report(node.getStart(tree), node.end, ruleId, ruleId === "RAI024" ? "warning" : "error", message, suggestion);
 	});
 	const measurements = measure(tree, lines, (id, node, message, suggestion) => {
@@ -96,7 +100,7 @@ function collect(file: string, source: string, tree: ts.SourceFile, architecture
 	return { findings, measurements };
 }
 
-function guard(tree: ts.SourceFile, warn: (node: ts.Node, ruleId: Guard, message: string) => void) {
+function guard(tree: ts.SourceFile, access: ((node: ts.Node) => void) | undefined, warn: (node: ts.Node, ruleId: Guard, message: string) => void) {
 	const id = /^(?:(?:source|target)?item_?id|album8|imageName|videoName|itemName)$/i;
 	function name(e: ts.Expression) {
 		return ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : "";
@@ -137,13 +141,7 @@ function guard(tree: ts.SourceFile, warn: (node: ts.Node, ruleId: Guard, message
 			}
 		}
 		if (kind === "id" && id.test(name(e))) return true;
-		if (kind === "pit" && (ts.isStringLiteralLike(e) || ts.isTemplateExpression(e))) {
-			return /\.pit$/i.test(ts.isTemplateExpression(e) ? e.templateSpans.at(-1)!.literal.text : e.text);
-		}
 		if (ts.isCallExpression(e)) {
-			if (kind === "pit" && ["join", "resolve"].includes(name(e.expression)) && e.arguments.length) {
-				return has(e.arguments.at(-1)!, kind);
-			}
 			if (
 				kind === "id" && ts.isPropertyAccessExpression(e.expression) &&
 				["replace", "trim", "normalize"].includes(name(e.expression))
@@ -163,7 +161,7 @@ function guard(tree: ts.SourceFile, warn: (node: ts.Node, ruleId: Guard, message
 		if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name)) {
 			aliases.set(
 				n.name.text,
-				new Set(["id", "pit", "ticket"].filter((k) => n.initializer && has(n.initializer, k))),
+				new Set(["id", "ticket"].filter((k) => n.initializer && has(n.initializer, k))),
 			);
 		}
 		if (
@@ -197,12 +195,7 @@ function guard(tree: ts.SourceFile, warn: (node: ts.Node, ruleId: Guard, message
 			if (protectedPath && (swaps || locks || exclusive) || staged) {
 				warn(n, "RAI026", "JsonPit file locking or staged replacement");
 			}
-			if (
-				arg &&
-				/^(readFile|readTextFile|writeFile|writeTextFile|appendFile|open|create|createReadStream|createWriteStream|truncate|parse)(Sync)?$/
-					.test(fn) &&
-				has(arg, "pit")
-			) warn(n, "RAI025", "Direct .pit access");
+
 			if (obj && arg) {
 				const second = n.arguments[1];
 				if (
@@ -239,6 +232,7 @@ function guard(tree: ts.SourceFile, warn: (node: ts.Node, ruleId: Guard, message
 			ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken &&
 			ts.isStringLiteralLike(n.right) && n.right.text === "_" && has(n.left, "id")
 		) warn(n.parent && ts.isBinaryExpression(n.parent) ? n.parent : n, "RAI024", "Manual ItemTree stem");
+		access?.(n);
 		ts.forEachChild(n, visit);
 	}
 	visit(tree);
