@@ -1,4 +1,4 @@
-import ts from "typescript";
+import ts from "./compiler.js";
 
 export function providerSource(file: string) {
 	const parts: string[] = [];
@@ -54,7 +54,7 @@ function operation(expr: ts.Expression, checker: ts.TypeChecker) {
 	if (ts.isPropertyAccessExpression(base) && base.name.text === "promises") base = base.expression;
 	if (ts.isIdentifier(base)) {
 		if (fsModule.test(imported(base, checker) ?? "")) return expr.name.text;
-		if (["Deno", "fs"].includes(base.text) && !binding(base, checker)) return expr.name.text;
+		if (["Deno", "fs"].includes(base.text) && (!binding(base, checker) || binding(base, checker)?.getSourceFile().isDeclarationFile)) return expr.name.text;
 	}
 	if (fsModule.test(literalModule(base) ?? "")) return expr.name.text;
 }
@@ -66,6 +66,8 @@ function pitPath(path: ts.Expression, checker: ts.TypeChecker, mutable: Map<ts.S
 	function fold(e: ts.Expression): string {
 		if (--budget < 0) return "\0";
 		if (ts.isStringLiteralLike(e)) return e.text.slice(-4);
+		const type = checker.getTypeAtLocation(e);
+		if (type.isStringLiteral()) return type.value.slice(-4);
 		if (ts.isIdentifier(e)) {
 			const symbol = checker.getSymbolAtLocation(e);
 			const value = symbol && mutable.get(symbol);

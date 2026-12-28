@@ -1,4 +1,4 @@
-import ts from "typescript";
+import ts from "./compiler.js";
 
 function root(expr: ts.Expression): ts.Expression {
 	while (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) expr = expr.expression;

@@ -1,4 +1,4 @@
-import ts from "typescript";
+import ts from "./compiler.js";
 
 // Only bind sources supplied by the caller. Never read a tsconfig, resolve packages
 // from disk or execute user code in an editor buffer.

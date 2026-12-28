@@ -147,3 +147,31 @@ Static checks can miss dynamically constructed filenames.
 ---
 
 [RAIkeep](https://github.com/Burkhardt/RAIkeep) · [Lastro](https://github.com/Burkhardt/lastro) · [Cava](https://github.com/Burkhardt/cava-json) · [Report an issue](https://github.com/Burkhardt/bitola/issues) · [Apache 2.0](https://github.com/Burkhardt/bitola/blob/main/LICENSE)
+
+## Project and editor checks
+
+Bitola uses the host's TypeScript 6.0.3 peer. Install that version alongside
+Bitola in the editor. The browser API takes a program built by that compiler.
+
+```ts
+import { analyzeProgram } from "@raikeep/bitola";
+const result = analyzeProgram(program, program.getTypeChecker());
+```
+
+`mode` is `typed` for host programs and resolved CLI projects, or `text`
+for standalone text and stdin. Bitola reports syntax and policy findings.
+Type errors remain with the host. Unresolved remote Deno dependencies
+produce a `fallback` explanation. Supply a resolved program for full types.
+
+RAI039–RAI048 are recommendations. They cover repeated lists, long stateful
+functions, deployment literals, static catalogs, unused exports, repeated
+defaults, parsing, embedded scripts, subprocess status and unsafe patterns.
+Use `// bitola-ignore RAI039: reason` or `// bitola-ignore RAI039 -- reason`
+on the previous line. Generated files are exempt from these ten checks.
+RAI025 remains mandatory.
+
+Check a whole workspace before acting on RAI043. Dynamic consumers and
+framework entry points may have no static imports. CLI checks respect
+package and Deno exports. Set `"bitola": {"publicApi": true}` in the
+manifest to identify a public library. For virtual files use
+`analyzeFiles(inputs, { publicFiles: ["api.ts"] })`.

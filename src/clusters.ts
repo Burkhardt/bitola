@@ -1,4 +1,4 @@
-import ts from "typescript";
+import ts from "./compiler.js";
 
 const trivial = new Set(["ctx", "opts", "options", "req", "res", "err"]);
 type Member = { name: string; at: ts.Node };

@@ -1,14 +1,17 @@
+import { hygiene } from "./hygiene.js";
+import { workspace, type HygieneRule, type Scope } from "./workspace.js";
 import { accessVisitor, providerSource, type AccessRule } from "./file-access.js";
 import { Architecture, type DesignRule } from "./architecture.js";
 import { bind } from "./project.js";
-import ts from "typescript";
+import ts from "./compiler.js";
 import { type CraftRule, type Measurement, measure } from "./measurements.js";
 export type { Measurement } from "./measurements.js";
 export { version } from "./version.js";
 type Guard = "RAI024" | "RAI026";
-export type Rule = Guard | AccessRule | CraftRule | DesignRule | "RAI031";
+export type Rule = HygieneRule | Guard | AccessRule | CraftRule | DesignRule | "RAI031";
 export type Severity = "error" | "warning" | "recommendation";
 export interface Analysis {
+	mode: "text" | "typed";
 	ok: boolean;
 	diagnostics: Diagnostic[];
 	measurements: Measurement[];
@@ -42,27 +45,52 @@ export function analyze(file: string, source: string): Analysis {
 }
 
 type Input = { file: string; source: string };
-export function analyzeFiles(inputs: Input[]): Analysis {
-	const results = inspectFiles(inputs);
-	const diagnostics = results.flatMap(r => r.findings.map(f => f.diagnostic));
-	return { ok: passes(diagnostics), diagnostics, measurements: results.flatMap(r => r.measurements) };
+export function analyzeFiles(inputs: Input[], scope: Scope = {}): Analysis {
+	return summarize(inspectFiles(inputs, scope), "text");
 }
 
-function inspectFiles(inputs: Input[]) {
+export function analyzeProgram(program: ts.Program, checker = program.getTypeChecker(),
+	trees = program.getSourceFiles().filter(f => !f.isDeclarationFile && !program.isSourceFileFromExternalLibrary(f)),
+	scope: Scope = {}): Analysis {
+	return summarize(run(trees, checker, scope, true), "typed");
+}
+
+export function analyzeBoundFiles(trees: ts.SourceFile[], checker: ts.TypeChecker, scope: Scope): Analysis {
+	return summarize(run(trees, checker, scope, false), "text");
+}
+
+function summarize(results: ReturnType<typeof run>, mode: Analysis["mode"]): Analysis {
+	const diagnostics = results.flatMap(r => r.findings.map(f => f.diagnostic));
+	return { mode, ok: passes(diagnostics), diagnostics, measurements: results.flatMap(r => r.measurements) };
+}
+
+function inspectFiles(inputs: Input[], scope: Scope = {}) {
 	const trees = inputs.map(({ file, source }) => ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true));
 	const checker = bind(trees);
+	const names = new Set(scope.publicFiles);
+	const results = run(trees, checker, { ...scope, publicFiles: trees.filter((_,i) => names.has(inputs[i].file)).map(t => t.fileName) }, false);
+	results.forEach((result, i) => {
+		for (const f of result.findings) f.diagnostic.file = inputs[i].file;
+	});
+	return results;
+}
+
+function run(trees: ts.SourceFile[], checker: ts.TypeChecker, scope: Scope, typed: boolean) {
 	const architecture = new Architecture(checker);
-	const results = inputs.map(({ file, source }, i) => collect(file, source, trees[i], architecture, checker));
+	const cross = workspace(trees, checker, scope);
+	const results = trees.map(tree => collect(tree, architecture, checker, typed, cross));
 	architecture.finish();
 	return results;
 }
 
-function collect(file: string, source: string, tree: ts.SourceFile, architecture: Architecture, checker: ts.TypeChecker) {
+function collect(tree: ts.SourceFile, architecture: Architecture, checker: ts.TypeChecker, typed: boolean,
+	cross: ReturnType<typeof workspace>) {
+	const file = tree.fileName, source = tree.text;
 	const findings: Finding[] = [];
 	const lines = source.split(/\r\n?|[\n\u2028\u2029]/);
 	function report(start: number, end: number, ruleId: Rule, severity: Severity, message: string, suggestion: string) {
 		const a = tree.getLineAndCharacterOfPosition(start), b = tree.getLineAndCharacterOfPosition(end);
-		const separator = /^RAI0(?:0[12]|3[2-8])$/.test(ruleId) ? "(?::|\\s+--)" : " --";
+		const separator = /^RAI0(?:0[12]|3[2-9]|4[0-8])$/.test(ruleId) ? "(?::|\\s+--)" : " --";
 		const ignore = new RegExp("^\\s*//\\s*bitola-ignore " + ruleId + separator + "\\s+\\S");
 		if (ruleId !== "RAI025" && ruleId !== "RAI026" && ruleId !== "RAI031" && ignore.test(lines[a.line - 1] ?? "")) return;
 		findings.push({
@@ -86,7 +114,11 @@ function collect(file: string, source: string, tree: ts.SourceFile, architecture
 
 	const access = providerSource(file) ? undefined : accessVisitor(checker, (call, id, message, suggestion) =>
 		report(call.getStart(tree), call.end, id, id === "RAI025" ? "error" : "recommendation", message, suggestion));
-	guard(tree, access, (node, ruleId, message) => {
+	const advise: import("./workspace.js").Report = (id, node, message, suggestion) =>
+		report(node.getStart(tree), node.end, id, "recommendation", message, suggestion);
+	hygiene(tree, checker, advise);
+	cross(tree, advise);
+	guard(tree, typed ? checker : undefined, access, (node, ruleId, message) => {
 		const suggestion = ruleId === "RAI026"
 			? "Use optimistic Master.flag tickets, recheck ownership and write in place."
 			: "Use lastro ItemTreePath or ImageTreeFile.";
@@ -100,13 +132,21 @@ function collect(file: string, source: string, tree: ts.SourceFile, architecture
 	return { findings, measurements };
 }
 
-function guard(tree: ts.SourceFile, access: ((node: ts.Node) => void) | undefined, warn: (node: ts.Node, ruleId: Guard, message: string) => void) {
+function guard(tree: ts.SourceFile, checker: ts.TypeChecker | undefined, access: ((node: ts.Node) => void) | undefined, warn: (node: ts.Node, ruleId: Guard, message: string) => void) {
 	const id = /^(?:(?:source|target)?item_?id|album8|imageName|videoName|itemName)$/i;
 	function name(e: ts.Expression) {
 		return ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : "";
 	}
 	let aliases = new Map<string, Set<string>>();
 	function has(e: ts.Expression, kind: string): boolean {
+		if (checker && kind === "id") {
+			const type = checker.getTypeAtLocation(e);
+			const parts = type.isUnion() ? type.types : [type];
+			if (parts.some(t => t.aliasSymbol?.name === "ItemId" || t.getProperties().some(p =>
+				p.name === "__itemId" || p.name.startsWith("__@itemIdBrand@")))) return true;
+			if (parts.some(t => checker.isArrayType(t) || checker.isTupleType(t) ||
+				(t.flags & ts.TypeFlags.Object && !t.isIntersection())) ) return false;
+		}
 		if (ts.isIdentifier(e) && aliases.get(e.text)?.has(kind)) return true;
 		if (kind === "ticket") {
 			if (ts.isStringLiteralLike(e) || ts.isTemplateExpression(e)) {

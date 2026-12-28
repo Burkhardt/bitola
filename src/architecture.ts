@@ -1,4 +1,4 @@
-import ts from "typescript";
+import ts from "./compiler.js";
 import { clusters } from "./clusters.js";
 import { sequential } from "./loops.js";
 import { declaration } from "./project.js";

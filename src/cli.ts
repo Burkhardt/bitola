@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { checkProject } from "./cli-project.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { providerSource } from "./file-access.js";
 import { join, resolve } from "node:path";
@@ -19,7 +20,7 @@ function scan(file: string) {
 	if (statSync(file).isDirectory()) {
 		for (const d of readdirSync(file, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
 			if (
-				!d.isSymbolicLink() && ![".git", "node_modules", "dist"].includes(d.name) &&
+				!d.isSymbolicLink() && ![".git", "node_modules", "dist", ".next", "coverage"].includes(d.name) &&
 				(d.isDirectory() || /\.[cm]?[jt]sx?$/.test(d.name))
 			) scan(join(file, d.name));
 		}
@@ -71,9 +72,12 @@ function main() {
 	if (stdin) {
 		check(filename || "stdin.ts", readFileSync(0, "utf8"));
 	} else (paths.length ? paths : ["."]).forEach(scan);
-	const { diagnostics, measurements } = analyzeFiles(inputs);
+	const result = stdin ? analyzeFiles(inputs) : checkProject(inputs);
+	const { diagnostics, measurements, mode } = result;
+	const fallback = "fallback" in result ? result.fallback : undefined;
+	if (!json && fallback) console.error("Bitola using text mode. " + fallback);
 	const ok = passes(diagnostics, threshold);
-	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok, diagnostics, measurements }));
+	if (json) console.log(JSON.stringify({ tool: "bitola", version, ok, mode, fallback, diagnostics, measurements }));
 	else {
 		for (const d of diagnostics) {
 			console.log(
