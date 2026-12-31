@@ -1,3 +1,4 @@
+import { implicitDeletes } from "./implicit-delete.js";
 import { hygiene } from "./hygiene.js";
 import { workspace, type HygieneRule, type Scope } from "./workspace.js";
 import { accessVisitor, providerSource, type AccessRule } from "./file-access.js";
@@ -8,7 +9,7 @@ import { type CraftRule, type Measurement, measure } from "./measurements.js";
 export type { Measurement } from "./measurements.js";
 export { version } from "./version.js";
 type Guard = "RAI024" | "RAI026";
-export type Rule = HygieneRule | Guard | AccessRule | CraftRule | DesignRule | "RAI031";
+export type Rule = "RAI049" | HygieneRule | Guard | AccessRule | CraftRule | DesignRule | "RAI031";
 export type Severity = "error" | "warning" | "recommendation";
 export interface Analysis {
 	mode: "text" | "typed";
@@ -116,6 +117,8 @@ function collect(tree: ts.SourceFile, architecture: Architecture, checker: ts.Ty
 		report(call.getStart(tree), call.end, id, id === "RAI025" ? "error" : "recommendation", message, suggestion));
 	const advise: import("./workspace.js").Report = (id, node, message, suggestion) =>
 		report(node.getStart(tree), node.end, id, "recommendation", message, suggestion);
+	implicitDeletes(tree, checker, node => report(node.getStart(tree), node.end, "RAI049", "error",
+		"Implicit deletion in a Pit change", "Omit unchanged properties. Use deleteProperty or deletePropertyPath on the live item."));
 	hygiene(tree, checker, advise);
 	cross(tree, advise);
 	guard(tree, typed ? checker : undefined, access, (node, ruleId, message) => {

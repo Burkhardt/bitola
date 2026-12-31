@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import plugin from "../dist/plugin.js";
 import { analyze, analyzeFiles, inspect } from "../dist/index.js";
 
 const check = (source, file = "editor.ts") => analyze(file, source);
@@ -180,4 +181,33 @@ test("CLI directory scans resolve direct imports and limit diagnostics to suppli
 		assert.deepEqual(design(JSON.parse(result.stdout)).map(d => [d.file, d.ruleId]),
 			path === dir ? [[helper, "RAI035"]] : []);
 	}
+});
+
+test("RAI049 recognizes Pit changes without treating arrays or other APIs as patches", () => {
+	const source = `
+	import { Pit as Store, PitItem } from "@raikeep/cava-json";
+	const pit = new Store(dir);
+	const row = pit.get(id)!;
+	row.extendWith({What:{Target:null}});
+	pit.add(JSON.parse('{"Id":"A","F":null}'));
+	const delta = new PitItem("A");
+	delta.deleteProperty("F");
+	pit.add(delta);
+	row.Field = null;
+	row.extendWith({Data:[null,{a:null}],Other:unknown});
+	row.deleteProperty("F");
+	other.add({F:null});
+	const live = new PitItem("B");
+	pit.add(live);
+	live.deleteProperty("Name");
+	pit.add(live);
+	`;
+	const hits = check(source).diagnostics.filter(d => d.ruleId === "RAI049");
+	assert.equal(hits.length, 4);
+	assert.ok(hits.every(d => d.severity === "error"));
+	const reports = [];
+	plugin.rules.rai049.create({
+		filename: "editor.ts", sourceCode: { getText: () => source }, report: d => reports.push(d),
+	}).Program();
+	assert.equal(reports.length, hits.length);
 });

@@ -21,5 +21,5 @@ function rule(id: Rule) {
 }
 export default {
 	name: "bitola",
-	rules: { rai024: rule("RAI024"), rai025: rule("RAI025"), rai026: rule("RAI026") },
+	rules: { rai049: rule("RAI049"), rai024: rule("RAI024"), rai025: rule("RAI025"), rai026: rule("RAI026") },
 };

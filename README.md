@@ -39,6 +39,7 @@ npx bitola check --json --fail-on warning src
 | RAI002 | Recommendation | `Deno.readTextFile(path)` | Lastro’s `TextFile.readAllText()` for synchronous UTF-8 reads |
 | RAI024 | Warning | `itemId.slice(0, 8)` | Lastro’s `deriveTree(itemId).topdir` |
 | RAI025 | Error | `Deno.readTextFile("Driver.pit")` | Cava’s `Pit` |
+| RAI049 | Error | `pit.get(id).extendWith({ Name: null })` | Omit unchanged properties or call `deleteProperty` on the live item |
 | RAI026 | Error | `Deno.renameSync(tmp, "Master.flag")` | Let Cava handle tickets and in-place persistence |
 | RAI027 | Recommendation | More than 120 body lines | Extract a cohesive operation |
 | RAI028 | Recommendation | More than 600 file lines | Separate modules |
